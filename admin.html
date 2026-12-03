@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لوحة إدارة العيادة والمختبر</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .login-box { max-width: 380px; margin: 80px auto; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 28px; text-align: center; }
+    .admin-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 22px; margin-top: 20px; align-items: start; }
+    .panel-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 20px; margin-bottom: 20px; }
+    .panel-card h3 { color: var(--primary-dark); font-size: 17.5px; margin-bottom: 12px; }
+    .admin-row { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+    .kpi-box { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 10px; text-align: center; }
+    .kpi-box span { display: block; font-size: 11.5px; color: var(--muted); }
+    .kpi-box strong { font-size: 18px; color: var(--primary-dark); }
+    .btn-del-sm { padding: 6px 10px; border-radius: 8px; border: none; background: rgba(220,38,38,0.12); color: var(--red); font-family: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-wa-sm { padding: 6px 10px; border-radius: 8px; background: rgba(37,211,102,0.15); color: #15803d; font-size: 12px; font-weight: 800; text-decoration: none; }
+    .qr-card { background: #fff; border: 2px solid var(--primary); border-radius: 14px; padding: 14px; text-align: center; margin-top: 12px; }
+    #qrPreviewBox { display: flex; justify-content: center; margin: 10px 0; }
+    @media (max-width: 900px) { .admin-grid, .kpi-grid { grid-template-columns: 1fr; } }
+    @media print {
+      body * { visibility: hidden; }
+      #qrPrintableCard, #qrPrintableCard * { visibility: visible; }
+      #qrPrintableCard { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-trigger">
+        <div class="brand-icon">⚙️</div>
+        <div>
+          <h1 id="adminClinicTitle">إدارة العيادة والمختبر</h1>
+          <span class="brand-sub">تنظيم الطابور • حالة الأطباء • نتائج التحاليل</span>
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <a href="index.html" class="nav-cta">👁️ صفحة المراجعين</a>
+        <button type="button" id="logoutBtn" class="btn-del-sm" style="display:none; padding:9px 14px;">🔒 خروج</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container" id="loginSection">
+    <div class="login-box">
+    <input type="email" id="adminEmailInput" class="form-input" placeholder="البريد الإلكتروني للموظف" style="display:none;">
+    <div id="loginErrorMsg" style="color:var(--red); font-size:12.5px; margin-top:10px; display:none;"></div>
+      <div style="font-size:38px; margin-bottom:10px;">🔐</div>
+      <h2>دخول الاستقبال والإدارة</h2>
+      <p style="color:var(--muted); font-size:13.5px; margin-bottom:16px;">أدخل رمز المرور لإدارة المواعيد ونتائج المختبر</p>
+      <input type="password" id="adminPassInput" class="form-input" placeholder="رمز المرور">
+      <button type="button" id="loginBtn" class="btn-primary" style="width:100%;">دخول لوحة التحكم</button>
+    </div>
+  </div>
+
+  <main class="container" id="adminDashboard" style="display:none; padding-top:20px;">
+    <div class="panel-card" style="padding:14px 18px;">
+      <strong id="cloudStatusBadge" style="font-size:14px;">جاري فحص الاتصال...</strong>
+    </div>
+
+    <div class="admin-grid">
+      <div>
+        <div class="panel-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <h3>📋 جدول المواعيد وجرد اليوم</h3>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <input type="date" id="filterDateInput" class="form-input" style="width:auto; margin:0; padding:6px 10px; font-size:12.5px;">
+              <button type="button" id="showAllDatesBtn" class="btn-primary" style="padding:6px 11px; font-size:12px; background:var(--muted);">كل الأيام</button>
+              <button type="button" id="refreshApptsBtn" class="btn-primary" style="padding:6px 11px; font-size:12px;">🔄 تحديث</button>
+              <button type="button" id="printDayReportBtn" class="btn-primary" style="padding:6px 11px; font-size:12px; background:var(--teal);">🖨️ تقرير نهاية اليوم</button>
+            </div>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi-box"><span>إجمالي المواعيد</span><strong id="kpiTotalAppts">0</strong></div>
+            <div class="kpi-box"><span>بانتظار الدخول</span><strong id="kpiWaitingAppts">0</strong></div>
+            <div class="kpi-box"><span>تم الكشف</span><strong id="kpiDoneAppts">0</strong></div>
+            <div class="kpi-box"><span>دخل الكشفيات (تم الكشف)</span><strong id="kpiRevenueAppts" style="color:var(--green);">0</strong></div>
+          </div>
+
+          <div style="background:var(--surface-soft); border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:14px;">
+            <strong style="display:block; color:var(--primary-dark); font-size:14px; margin-bottom:8px;">➕ تسجيل مراجع حضر مباشرة (Walk-in) بدون حجز مسبق</strong>
+            <form id="walkinForm">
+              <div class="form-row-2">
+                <select id="walkinDocSelect" class="form-input" required></select>
+                <input type="text" id="walkinNameInput" class="form-input" placeholder="اسم المراجع" required>
+              </div>
+              <div class="form-row-2">
+                <input type="tel" id="walkinPhoneInput" class="form-input" placeholder="الجوال (اختياري)">
+                <select id="walkinStatusSelect" class="form-input">
+                  <option value="بانتظار الدخول">🟡 بانتظار الدخول</option>
+                  <option value="في العيادة">🔵 في العيادة</option>
+                  <option value="تم الكشف">🟢 تم الكشف (مدفوع)</option>
+                </select>
+              </div>
+              <button type="submit" class="btn-primary" style="width:100%;">تسجيل الحضور الفوري وإدراجه في الجرد</button>
+            </form>
+          </div>
+
+          <div id="adminApptsList"></div>
+        </div>
+
+        <div class="panel-card">
+          <h3>🔬 تحديث حالة نتائج المختبر</h3>
+          <form id="labForm" style="margin-bottom:14px;">
+            <div class="form-row-2">
+              <input type="text" id="labCodeNew" class="form-input" placeholder="رقم الوصل (مثال: LAB-105)" required>
+              <input type="text" id="labInitialsNew" class="form-input" placeholder="الأحرف الأولى (مثال: م. س.)" required>
+            </div>
+            <div class="form-row-2">
+              <input type="text" id="labTypeNew" class="form-input" placeholder="نوع الفحص (مثال: CBC)" required>
+              <select id="labStatusNew" class="form-input">
+                <option value="قيد التحليل">🟡 قيد التحليل</option>
+                <option value="جاهز للاستلام">🟢 جاهز للاستلام</option>
+              </select>
+            </div>
+            <input type="text" id="labNoteNew" class="form-input" placeholder="ملاحظة للمراجع (اختياري)">
+            <button type="submit" class="btn-primary" style="width:100%;">💾 حفظ / تحديث حالة التحليل</button>
+          </form>
+          <div id="adminLabsList"></div>
+        </div>
+      </div>
+
+      <div>
+
+        <div class="panel-card">
+          <h3>🕒 أوقات استقبال الطلبات (دوام مسجل العيادة)</h3>
+          <label style="display:flex; align-items:center; gap:8px; font-size:13.5px; font-weight:700; margin-bottom:10px; cursor:pointer;">
+            <input type="checkbox" id="enforceHoursCheck"> إغلاق الحجز تلقائياً خارج ساعات الدوام المحددة
+          </label>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">فتح الاستقبال من:</label>
+              <input type="time" id="openTimeInput" class="form-input" value="08:00">
+            </div>
+            <div>
+              <label class="field-label">إغلاق الاستقبال الساعة:</label>
+              <input type="time" id="closeTimeInput" class="form-input" value="21:00">
+            </div>
+          </div>
+          <button type="button" id="saveHoursBtn" class="btn-primary" style="width:100%;">💾 حفظ ساعات استقبال الطلبات</button>
+        </div>
+
+        <div class="panel-card">
+          <h3>👨‍⚕️ الأطباء، الفترات، والإجازات</h3>
+          <form id="doctorForm" style="margin-bottom:14px;">
+            <input type="text" id="docNameNew" class="form-input" placeholder="اسم الطبيب" required>
+            <div class="form-row-2">
+              <input type="text" id="docSpecNew" class="form-input" placeholder="التخصص" required>
+              <input type="number" id="docFeeNew" class="form-input" placeholder="الكشفية" required>
+            </div>
+            <div class="form-row-2">
+              <input type="text" id="docDaysNew" class="form-input" placeholder="أيام العمل (السبت – الخميس)" value="السبت – الخميس" required>
+              <input type="number" id="docLimitNew" class="form-input" placeholder="الحد اليومي (0=مفتوح)" value="15" min="0" required>
+            </div>
+            <div class="form-row-2">
+              <input type="text" id="docShift1New" class="form-input" placeholder="الفترة الصباحية (مثال: 09:00-13:00)">
+              <input type="text" id="docShift2New" class="form-input" placeholder="الفترة المسائية (مثال: 16:00-21:00)">
+            </div>
+            <select id="docSlotMinsNew" class="form-input">
+              <option value="20">تقسيم المواعيد: كل 20 دقيقة</option>
+              <option value="30">تقسيم المواعيد: كل 30 دقيقة</option>
+              <option value="15">تقسيم المواعيد: كل 15 دقيقة</option>
+              <option value="0">نظام الدور العام (بدون تحديد ساعة)</option>
+            </select>
+            <button type="submit" class="btn-primary" style="width:100%;">+ إضافة طبيب</button>
+          </form>
+          <div id="affectedPatientsBox" style="display:none; padding:12px; border-radius:12px; background:rgba(220,38,38,0.08); border:1px solid rgba(220,38,38,0.3); margin-bottom:12px;"></div>
+          <div id="adminDoctorsList"></div>
+        </div>
+
+        <div class="panel-card">
+          <h3>📱 بطاقة QR للاستقبال</h3>
+          <input type="url" id="qrBaseUrl" class="form-input" placeholder="رابط المركز المنشور">
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" id="generateQrBtn" class="btn-primary">🔄 تحديث QR</button>
+            <button type="button" id="printQrBtn" class="btn-primary" style="background:var(--teal);">🖨️ طباعة البطاقة</button>
+          </div>
+          <div class="qr-card" id="qrPrintableCard">
+            <h4 id="qrCardTitle">مركز الشفاء الطبي</h4>
+            <p style="font-size:12px; color:var(--muted);">امسح الكود لحجز موعدك أو فحص نتيجة المختبر</p>
+            <div id="qrPreviewBox"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/cloud.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

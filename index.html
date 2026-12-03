@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>مركز الشفاء الطبي التخصصي | حجز المواعيد والمختبر</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-trigger" id="brandLogoTrigger">
+        <div class="brand-icon" id="brandEmoji">🏥</div>
+        <div>
+          <h1 id="brandTitle">مركز الشفاء الطبي التخصصي</h1>
+          <span class="brand-sub" id="brandSub">عيادات تخصصية • مختبر تحاليل متكامل</span>
+        </div>
+      </div>
+
+      <nav class="header-nav">
+        <a href="#doctorsSection" class="nav-pill">الأطباء والدوام</a>
+        <a href="#labSection" class="nav-pill">نتائج المختبر</a>
+        <a href="#bookingSection" class="nav-cta">📅 حجز موعد</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="hero-section" id="labSection">
+    <div class="container hero-grid">
+      <div>
+        <span class="hero-tag" id="heroTag">✨ حجز سريع بدون انتظار • متابعة نتائج المختبر</span>
+        <h2 id="heroTitle">احجز موعدك الطبي في دقيقة وتابع نتيجة فحصك بسهولة</h2>
+        <p id="heroSubtitle">اطّلع على دوام الأطباء المتاحين اليوم، احجز دورك واحصل على رقم تذكرة فوري عبر واتساب الاستقبال.</p>
+        <div class="hero-actions">
+          <a href="#bookingSection" class="btn-white">📅 احجز موعدك الآن</a>
+          <a href="#doctorsSection" class="btn-glass">👨‍⚕️ استعراض الأطباء</a>
+        </div>
+      </div>
+
+      <div class="lab-hero-card">
+        <h3>🔬 الاستعلام عن نتيجة المختبر</h3>
+        <p>أدخل رقم الوصل لمعرفة جاهزية التحليل (جرب: <code>LAB-101</code>)</p>
+        <input type="text" id="labCodeInput" class="form-input" placeholder="رقم الوصل (مثال: LAB-101)">
+        <button type="button" id="labSearchBtn" class="btn-primary" style="width:100%;">🔍 فحص حالة النتيجة</button>
+        <div class="lab-result-box" id="labResultBox"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="container section-block" id="doctorsSection">
+    <div class="section-head">
+      <div>
+        <h3>👨‍⚕️ العيادات والأطباء المتاحون</h3>
+        <p>يتم تحديث حالة توفر الأطباء يومياً — اضغط «احجز موعداً» لاختيار الطبيب مباشرة</p>
+      </div>
+    </div>
+    <div class="doctors-grid" id="doctorsGrid"></div>
+  </section>
+
+  <section class="container section-block" id="bookingSection">
+    <div class="section-head">
+      <div>
+        <h3>📅 حجز موعد أو دور في العيادة</h3>
+        <p>أدخل بياناتك ليتم تسجيل دورك وإرسال تذكرة الموعد إلى واتساب الاستقبال</p>
+      </div>
+    </div>
+
+    <div class="booking-card">
+      <div class="form-row-2">
+        <div>
+          <label class="field-label">الطبيب والعيادة:</label>
+          <select id="doctorSelect" class="form-input"></select>
+        </div>
+        <div>
+          <label class="field-label">تاريخ الزيارة:</label>
+          <input type="date" id="visitDateInput" class="form-input">
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div>
+          <label class="field-label">اسم المراجع:</label>
+          <input type="text" id="patientNameInput" class="form-input" placeholder="الاسم الثلاثي">
+        </div>
+        <div>
+          <label class="field-label">رقم الجوال (واتساب):</label>
+          <input type="tel" id="patientPhoneInput" class="form-input" placeholder="77xxxxxxx">
+        </div>
+      </div>
+
+      <div class="form-row-2">
+        <div>
+          <label class="field-label">الفترة المفضلة:</label>
+          <select id="visitPeriodSelect" class="form-input">
+            <option value="الفترة الصباحية">☀️ الفترة الصباحية</option>
+            <option value="الفترة المسائية">🌙 الفترة المسائية</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">ملاحظات (اختياري):</label>
+          <input type="text" id="apptNotesInput" class="form-input" placeholder="مثال: استشارة / متابعة / طوارئ">
+        </div>
+      </div>
+
+      <div id="capacityStatusBanner" style="padding:10px 14px; border-radius:11px; margin-bottom:12px; font-size:13.5px; font-weight:700; background:var(--surface-soft); border:1px solid var(--border);">
+        جاري التحقق من الأماكن المتاحة...
+      </div>
+
+      <button type="button" id="bookApptBtn" class="btn-whatsapp">
+        <span>📲 تأكيد الحجز وإرسال التذكرة عبر واتساب</span>
+      </button>
+
+      <div class="ticket-preview" id="ticketPreviewBox"></div>
+    </div>
+  </section>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p><strong id="footerClinic">مركز الشفاء الطبي التخصصي</strong> • تطوير <strong id="footerDev">Ammar Mofleh</strong></p>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/cloud.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
