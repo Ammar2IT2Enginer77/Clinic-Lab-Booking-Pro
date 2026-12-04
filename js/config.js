@@ -12,7 +12,7 @@ window.CLINIC_CONFIG = {
   whatsappNumber: "967772457941",
   currency: "ريال",
   developerCredit: "Ammar Mofleh",
-  adminPassword: "1234", // سيتم استبداله بـ Supabase Auth عند الربط السحابي
+  // لا توجد كلمة مرور للإدارة داخل الواجهة؛ استخدم Supabase Auth.
 
   storageKeys: {
     doctors: "clinic_doctors_v5",
@@ -21,7 +21,7 @@ window.CLINIC_CONFIG = {
     settings: "clinic_settings_v5"
   },
 
-  supabaseUrl: "https://ztkftfnpxcnprfowamze.supabase.co/rest/v1/",
+  supabaseUrl: "https://ztkftfnpxcnprfowamze.supabase.co",
   supabaseAnonKey: "sb_publishable_p5YHaz-O6OWzM_a5I-QHrg_q0fYd9kA",
 
   defaultSettings: {

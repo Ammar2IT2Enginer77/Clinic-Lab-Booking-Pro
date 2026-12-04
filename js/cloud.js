@@ -1,332 +1,53 @@
-/* ==========================================================================
-   Cloud Layer: Supabase Sync for Doctors, Shifts, Leaves, Settings & Lab
-   ========================================================================== */
-
+/* Secure Supabase client wrapper. Public writes go through Edge Functions. */
 (function () {
   const CFG = window.CLINIC_CONFIG || {};
-  const cleanUrl = (CFG.supabaseUrl || "").trim().replace(/\/rest\/v1\/?$/i, "").replace(/\/+$/, "");
-  const cleanKey = (CFG.supabaseAnonKey || "").trim();
-  const hasCloud = Boolean(cleanUrl && cleanKey && typeof window.supabase !== "undefined");
-  const sb = hasCloud ? window.supabase.createClient(cleanUrl, cleanKey) : null;
-
-  const KEYS = CFG.storageKeys || {
-    doctors: "clinic_doctors_v4",
-    appointments: "clinic_appointments_v4",
-    labs: "clinic_lab_results_v4",
-    settings: "clinic_settings_v4"
-  };
-
-  function readLocal(key, fallback) {
-    try {
-      const val = localStorage.getItem(key);
-      return val ? JSON.parse(val) : fallback;
-    } catch {
-      return fallback;
-    }
+  const url = (CFG.supabaseUrl || "").trim().replace(/\/+$/, "");
+  const key = (CFG.supabaseAnonKey || "").trim();
+  const ready = /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url) && key && !key.includes("YOUR_") && window.supabase;
+  const sb = ready ? window.supabase.createClient(url, key) : null;
+  const KEYS = CFG.storageKeys || {};
+  const roleOk = user => user?.app_metadata?.role === "clinic_admin";
+  async function requireAdmin() {
+    if (!sb) throw new Error("Supabase غير مضبوط؛ راجع js/config.js.");
+    const { data, error } = await sb.auth.getUser();
+    if (error || !roleOk(data?.user)) throw new Error("يلزم تسجيل دخول موظف مخوّل.");
+    return data.user;
   }
-  function writeLocal(key, data) {
-    localStorage.setItem(key, JSON.stringify(data));
+  function mapDoctor(d) {
+    return { id:d.id, name:d.name, specialty:d.specialty, workDays:d.work_days||"السبت – الخميس", shift1:d.shift_1||"", shift2:d.shift_2||"", slotMinutes:Number(d.slot_minutes||0), fee:Number(d.fee||0), dailyLimit:Number(d.daily_limit??15), availableToday:d.available_today!==false, leaveStart:d.leave_start||"", leaveEnd:d.leave_end||"" };
   }
-
+  const local = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)||"null") ?? fallback; } catch { return fallback; } };
+  async function invoke(name, body) {
+    if (!sb) throw new Error("الخدمة السحابية غير مهيأة.");
+    const {data,error}=await sb.functions.invoke(name,{body});
+    if(error) throw new Error(error.message||"تعذّر الاتصال بالخدمة.");
+    if(data?.error) throw new Error(data.error);
+    return data;
+  }
   window.ClinicCloud = {
-    isCloudEnabled: hasCloud,
-     async getSession() {
-      if (!sb) return null;
-      const { data } = await sb.auth.getSession();
-      return data ? data.session : null;
+    isCloudEnabled: Boolean(sb),
+    async getSession(){ if(!sb) return null; const {data}=await sb.auth.getSession(); return data?.session && roleOk(data.session.user) ? data.session : null; },
+    async signIn(email,password){ if(!sb) return {ok:false,error:"Supabase غير مضبوط."}; const {data,error}=await sb.auth.signInWithPassword({email,password}); if(error) return {ok:false,error:error.message}; if(!roleOk(data.user)){ await sb.auth.signOut(); return {ok:false,error:"الحساب غير مخوّل كموظف إدارة."}; } return {ok:true,user:data.user}; },
+    async signOut(){ if(sb) await sb.auth.signOut(); },
+    async fetchSettings(){ if(!sb) return CFG.defaultSettings||{}; const {data,error}=await sb.from("clinic_settings").select("id,enforce_hours,open_time,close_time").eq("id",1).maybeSingle(); if(error) throw error; return data?{enforceHours:!!data.enforce_hours,openTime:data.open_time||"08:00",closeTime:data.close_time||"21:00"}:(CFG.defaultSettings||{}); },
+    async saveSettings(s){ await requireAdmin(); const {error}=await sb.from("clinic_settings").upsert({id:1,enforce_hours:!!s.enforceHours,open_time:s.openTime,close_time:s.closeTime}); if(error) throw error; return {ok:true,mode:"cloud"}; },
+    async fetchDoctors(){ if(!sb) return CFG.defaultDoctors||[]; const {data,error}=await sb.from("doctors").select("id,name,specialty,work_days,shift_1,shift_2,slot_minutes,fee,daily_limit,available_today,leave_start,leave_end").order("id"); if(error) throw error; return (data||[]).map(mapDoctor); },
+    async upsertDoctor(doc){ await requireAdmin(); const row={id:doc.id,name:doc.name,specialty:doc.specialty,work_days:doc.workDays||"",shift_1:doc.shift1||"",shift_2:doc.shift2||"",slot_minutes:Number(doc.slotMinutes||0),fee:Number(doc.fee||0),daily_limit:Number(doc.dailyLimit??15),available_today:doc.availableToday!==false,leave_start:doc.leaveStart||"",leave_end:doc.leaveEnd||""}; const {error}=await sb.from("doctors").upsert(row); if(error) throw error; return {ok:true,mode:"cloud"}; },
+    async deleteDoctor(id){ await requireAdmin(); const {error}=await sb.from("doctors").delete().eq("id",id); if(error) throw error; return {ok:true,mode:"cloud"}; },
+    async saveAppointment(a){
+      if(!sb) throw new Error("الحجز السحابي غير مضبوط.");
+      const session=await this.getSession();
+      const row={id:a.id||Date.now(),ticket_num:a.ticketNum||`CL-${crypto.randomUUID().slice(0,8).toUpperCase()}`,doctor_name:a.doctorName,specialty:a.specialty||"",patient_name:a.patientName,patient_phone:a.patientPhone||"",visit_date:a.visitDate,period:a.period||"",fee:Number(a.fee||0),notes:a.notes||"",status:a.status||"بانتظار الدخول"};
+      if(session){ await requireAdmin(); const {error}=await sb.from("appointments").insert(row); if(error) throw error; return {ok:true,mode:"cloud",ticketNum:row.ticket_num}; }
+      const data=await invoke("create-booking",{doctor_id:a.doctorId,visit_date:a.visitDate,period:a.period,patient_name:a.patientName,patient_phone:a.patientPhone,notes:a.notes||""});
+      return {ok:true,mode:"cloud",ticketNum:data.ticket_num};
     },
-
-    async signIn(email, password) {
-      if (!sb) return { ok: false, error: "Supabase غير مربوط." };
-      const { data, error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) return { ok: false, error: error.message };
-      return { ok: true, user: data.user };
-    },
-
-    async signOut() {
-      if (!sb) return;
-      await sb.auth.signOut();
-    }, 
-    // 0. إعدادات ساعات استقبال الطلبات
-    async fetchSettings() {
-      const fallback = { ...(CFG.defaultSettings || { enforceHours: false, openTime: "08:00", closeTime: "21:00" }) };
-      if (!sb) return readLocal(KEYS.settings, fallback);
-      try {
-        const { data, error } = await sb.from("clinic_settings").select("*").eq("id", 1).limit(1);
-        if (error) throw error;
-        if (!data || !data.length) return readLocal(KEYS.settings, fallback);
-        const s = data[0];
-        return {
-          enforceHours: Boolean(s.enforce_hours),
-          openTime: s.open_time || "08:00",
-          closeTime: s.close_time || "21:00"
-        };
-      } catch {
-        return readLocal(KEYS.settings, fallback);
-      }
-    },
-
-    async saveSettings(settings) {
-      writeLocal(KEYS.settings, settings);
-      if (!sb) return { ok: true, mode: "local" };
-      try {
-        const { error } = await sb.from("clinic_settings").upsert({
-          id: 1,
-          enforce_hours: Boolean(settings.enforceHours),
-          open_time: settings.openTime,
-          close_time: settings.closeTime
-        });
-        if (error) throw error;
-        return { ok: true, mode: "cloud" };
-      } catch (err) {
-        return { ok: false, error: err.message };
-      }
-    },
-
-    // 1. الأطباء
-    async fetchDoctors() {
-      const fallback = [...(CFG.defaultDoctors || [])];
-      if (!sb) return readLocal(KEYS.doctors, fallback);
-      try {
-        const { data, error } = await sb.from("doctors").select("*").order("id", { ascending: true });
-        if (error) throw error;
-        if (!data || !data.length) return readLocal(KEYS.doctors, fallback);
-        return data.map(d => ({
-          id: d.id,
-          name: d.name,
-          specialty: d.specialty,
-          workDays: d.work_days || "السبت – الخميس",
-          shift1: d.shift_1 || "",
-          shift2: d.shift_2 || "",
-          slotMinutes: Number(d.slot_minutes ?? 0),
-          fee: Number(d.fee || 0),
-          dailyLimit: Number(d.daily_limit ?? 15),
-          availableToday: d.available_today !== false,
-          leaveStart: d.leave_start || "",
-          leaveEnd: d.leave_end || ""
-        }));
-      } catch (err) {
-        console.warn("fetchDoctors fallback:", err.message);
-        return readLocal(KEYS.doctors, fallback);
-      }
-    },
-
-    async upsertDoctor(doc, allDocs) {
-      writeLocal(KEYS.doctors, allDocs);
-      if (!sb) return { ok: true, mode: "local" };
-      try {
-        const { error } = await sb.from("doctors").upsert({
-          id: doc.id,
-          name: doc.name,
-          specialty: doc.specialty,
-          work_days: doc.workDays || "",
-          shift_1: doc.shift1 || "",
-          shift_2: doc.shift2 || "",
-          slot_minutes: Number(doc.slotMinutes ?? 0),
-          fee: doc.fee,
-          daily_limit: Number(doc.dailyLimit ?? 15),
-          available_today: doc.availableToday !== false,
-          leave_start: doc.leaveStart || "",
-          leave_end: doc.leaveEnd || ""
-        });
-        if (error) throw error;
-        return { ok: true, mode: "cloud" };
-      } catch (err) {
-        return { ok: false, error: err.message };
-      }
-    },
-
-    async deleteDoctor(id, remaining) {
-      writeLocal(KEYS.doctors, remaining);
-      if (!sb) return { ok: true, mode: "local" };
-      try {
-        const { error } = await sb.from("doctors").delete().eq("id", id);
-        if (error) throw error;
-        return { ok: true, mode: "cloud" };
-      } catch (err) {
-        return { ok: false, error: err.message };
-      }
-    },
-
-    // 2. المواعيد
-    async saveAppointment(appt) {
-      const list = readLocal(KEYS.appointments, []);
-      list.unshift(appt);
-      writeLocal(KEYS.appointments, list.slice(0, 150));
-      if (!sb) return { ok: true, mode: "local" };
-      try {
-        const { error } = await sb.from("appointments").insert({
-          id: appt.id,
-          ticket_num: appt.ticketNum,
-          doctor_name: appt.doctorName,
-          specialty: appt.specialty,
-          patient_name: appt.patientName,
-          patient_phone: appt.patientPhone,
-          visit_date: appt.visitDate,
-          period: appt.period,
-          fee: Number(appt.fee || 0),
-          notes: appt.notes || "",
-          status: appt.status || "بانتظار الدخول"
-        });
-        if (error) throw error;
-        return { ok: true, mode: "cloud" };
-      } catch (err) {
-        console.warn("saveAppointment fallback:", err.message);
-        return { ok: false, error: err.message };
-      }
-    },
-
-    async fetchAppointments() {
-      if (!sb) return readLocal(KEYS.appointments, []);
-      try {
-        const { data, error } = await sb.from("appointments").select("*").order("created_at", { ascending: false }).limit(120);
-        if (error) throw error;
-        return (data || []).map(a => ({
-          id: a.id,
-          ticketNum: a.ticket_num,
-          doctorName: a.doctor_name,
-          specialty: a.specialty || "",
-          patientName: a.patient_name,
-          patientPhone: a.patient_phone || "",
-          visitDate: a.visit_date,
-          period: a.period || "",
-          fee: Number(a.fee || 0),
-          notes: a.notes || "",
-          status: a.status || "بانتظار الدخول",
-          createdAt: a.created_at
-        }));
-      } catch (err) {
-        console.warn("fetchAppointments fallback:", err.message);
-        return readLocal(KEYS.appointments, []);
-      }
-    },
-
-    async updateAppointmentStatus(id, status) {
-      const list = readLocal(KEYS.appointments, []);
-      const target = list.find(a => a.id === id);
-      if (target) {
-        target.status = status;
-        writeLocal(KEYS.appointments, list);
-      }
-      if (!sb) return { ok: true, mode: "local" };
-      try {
-        const { error } = await sb.from("appointments").update({ status }).eq("id", id);
-        if (error) throw error;
-        return { ok: true, mode: "cloud" };
-      } catch (err) {
-        return { ok: false, error: err.message };
-      }
-    },
-
-    async countDoctorAppointments(doctorName, visitDate) {
-      if (!doctorName || !visitDate) return 0;
-      if (!sb) {
-        const list = readLocal(KEYS.appointments, []);
-        return list.filter(a => a.doctorName === doctorName && a.visitDate === visitDate && a.status !== "ملغي").length;
-      }
-      try {
-        const { count, error } = await sb
-          .from("appointments")
-          .select("*", { count: "exact", head: true })
-          .eq("doctor_name", doctorName)
-          .eq("visit_date", visitDate)
-          .neq("status", "ملغي");
-        if (error) throw error;
-        return Number(count || 0);
-      } catch {
-        const list = readLocal(KEYS.appointments, []);
-        return list.filter(a => a.doctorName === doctorName && a.visitDate === visitDate && a.status !== "ملغي").length;
-      }
-    },
-
-
-    async fetchBookedSlots(doctorName, visitDate) {
-      if (!doctorName || !visitDate) return [];
-      if (!sb) {
-        const list = readLocal(KEYS.appointments, []);
-        return list
-          .filter(a => a.doctorName === doctorName && a.visitDate === visitDate && a.status !== "ملغي")
-          .map(a => a.period);
-      }
-      try {
-        const { data, error } = await sb
-          .from("appointments")
-          .select("period")
-          .eq("doctor_name", doctorName)
-          .eq("visit_date", visitDate)
-          .neq("status", "ملغي");
-        if (error) throw error;
-        return (data || []).map(r => r.period);
-      } catch {
-        const list = readLocal(KEYS.appointments, []);
-        return list
-          .filter(a => a.doctorName === doctorName && a.visitDate === visitDate && a.status !== "ملغي")
-          .map(a => a.period);
-      }
-    },
-
-    // 3. نتائج المختبر
-    async lookupLabResult(code) {
-      const cleanCode = (code || "").trim().toUpperCase();
-      if (!cleanCode) return null;
-      if (!sb) {
-        const list = readLocal(KEYS.labs, [...(CFG.defaultLabs || [])]);
-        return list.find(l => l.code.toUpperCase() === cleanCode) || null;
-      }
-      try {
-        const { data, error } = await sb.from("lab_results").select("*").ilike("code", cleanCode).limit(1);
-        if (error) throw error;
-        if (!data || !data.length) return null;
-        const r = data[0];
-        return {
-          code: r.code,
-          patientInitials: r.patient_initials || "",
-          testType: r.test_type || "",
-          status: r.status || "قيد التحليل",
-          note: r.note || ""
-        };
-      } catch {
-        const list = readLocal(KEYS.labs, [...(CFG.defaultLabs || [])]);
-        return list.find(l => l.code.toUpperCase() === cleanCode) || null;
-      }
-    },
-
-    async fetchAllLabs() {
-      const fallback = [...(CFG.defaultLabs || [])];
-      if (!sb) return readLocal(KEYS.labs, fallback);
-      try {
-        const { data, error } = await sb.from("lab_results").select("*").order("updated_at", { ascending: false }).limit(80);
-        if (error) throw error;
-        if (!data || !data.length) return readLocal(KEYS.labs, fallback);
-        return data.map(r => ({
-          code: r.code,
-          patientInitials: r.patient_initials || "",
-          testType: r.test_type || "",
-          status: r.status || "قيد التحليل",
-          note: r.note || ""
-        }));
-      } catch {
-        return readLocal(KEYS.labs, fallback);
-      }
-    },
-
-    async upsertLabResult(lab, allLabs) {
-      writeLocal(KEYS.labs, allLabs);
-      if (!sb) return { ok: true, mode: "local" };
-      try {
-        const { error } = await sb.from("lab_results").upsert({
-          code: lab.code.toUpperCase(),
-          patient_initials: lab.patientInitials,
-          test_type: lab.testType,
-          status: lab.status,
-          note: lab.note || "",
-          updated_at: new Date().toISOString()
-        });
-        if (error) throw error;
-        return { ok: true, mode: "cloud" };
-      } catch (err) {
-        return { ok: false, error: err.message };
-      }
-    }
+    async fetchAppointments(){ await requireAdmin(); const {data,error}=await sb.from("appointments").select("id,ticket_num,doctor_name,specialty,patient_name,patient_phone,visit_date,period,fee,notes,status,created_at").order("created_at",{ascending:false}).limit(300); if(error) throw error; return (data||[]).map(a=>({id:a.id,ticketNum:a.ticket_num,doctorName:a.doctor_name,specialty:a.specialty||"",patientName:a.patient_name,patientPhone:a.patient_phone||"",visitDate:a.visit_date,period:a.period||"",fee:Number(a.fee||0),notes:a.notes||"",status:a.status||"بانتظار الدخول",createdAt:a.created_at})); },
+    async updateAppointmentStatus(id,status){ await requireAdmin(); const {error}=await sb.from("appointments").update({status}).eq("id",id); if(error) throw error; return {ok:true,mode:"cloud"}; },
+    async countDoctorAppointments(name,date){ if(!sb) return 0; const {data,error}=await sb.rpc("get_daily_booking_count",{p_doctor_name:name,p_visit_date:date}); if(error) throw error; return Number(data||0); },
+    async fetchBookedSlots(name,date){ if(!sb) return []; const {data,error}=await sb.rpc("get_booked_slots",{p_doctor_name:name,p_visit_date:date}); if(error) throw error; return Array.isArray(data)?data.map(x=>typeof x==="string"?x:x.period):[]; },
+    async lookupLabResult(code,pin){ return invoke("lab-lookup",{code,pin}); },
+    async fetchAllLabs(){ await requireAdmin(); const {data,error}=await sb.from("lab_results").select("code,patient_initials,test_type,status,note,updated_at").order("updated_at",{ascending:false}).limit(200); if(error) throw error; return data||[]; },
+    async upsertLabResult(lab){ await requireAdmin(); if(!lab.pin||lab.pin.length<8) throw new Error("رمز تحقق المختبر يجب أن يكون 8 أحرف/أرقام على الأقل."); const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(lab.pin)); const pin_hash=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join(""); const {error}=await sb.from("lab_results").upsert({code:lab.code.toUpperCase(),patient_initials:lab.patientInitials,test_type:lab.testType,status:lab.status,note:lab.note||"",lookup_pin_hash:pin_hash,updated_at:new Date().toISOString()}); if(error) throw error; return {ok:true,mode:"cloud"}; }
   };
 })();

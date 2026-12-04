@@ -51,8 +51,8 @@
     <div id="loginErrorMsg" style="color:var(--red); font-size:12.5px; margin-top:10px; display:none;"></div>
       <div style="font-size:38px; margin-bottom:10px;">🔐</div>
       <h2>دخول الاستقبال والإدارة</h2>
-      <p style="color:var(--muted); font-size:13.5px; margin-bottom:16px;">أدخل رمز المرور لإدارة المواعيد ونتائج المختبر</p>
-      <input type="password" id="adminPassInput" class="form-input" placeholder="رمز المرور">
+      <p style="color:var(--muted); font-size:13.5px; margin-bottom:16px;">أدخل بريد الموظف وكلمة مرور Supabase Auth المخوّلَين لإدارة العيادة</p>
+      <input type="password" id="adminPassInput" class="form-input" placeholder="كلمة مرور الموظف">
       <button type="button" id="loginBtn" class="btn-primary" style="width:100%;">دخول لوحة التحكم</button>
     </div>
   </div>
@@ -118,6 +118,7 @@
               </select>
             </div>
             <input type="text" id="labNoteNew" class="form-input" placeholder="ملاحظة للمراجع (اختياري)">
+            <input type="password" id="labPinNew" class="form-input" placeholder="رمز تحقق خاص للمراجع (8 أحرف/أرقام)" minlength="8" required>
             <button type="submit" class="btn-primary" style="width:100%;">💾 حفظ / تحديث حالة التحليل</button>
           </form>
           <div id="adminLabsList"></div>

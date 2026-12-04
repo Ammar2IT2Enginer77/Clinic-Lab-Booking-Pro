@@ -40,8 +40,9 @@
 
       <div class="lab-hero-card">
         <h3>🔬 الاستعلام عن نتيجة المختبر</h3>
-        <p>أدخل رقم الوصل لمعرفة جاهزية التحليل (جرب: <code>LAB-101</code>)</p>
-        <input type="text" id="labCodeInput" class="form-input" placeholder="رقم الوصل (مثال: LAB-101)">
+        <p>أدخل رقم الوصل ورمز التحقق الذي تسلّمته من المختبر.</p>
+        <input type="text" id="labCodeInput" class="form-input" autocomplete="off" placeholder="رقم الوصل" required>
+        <input type="password" id="labPinInput" class="form-input" autocomplete="one-time-code" placeholder="رمز التحقق (8 أحرف/أرقام)" minlength="8" required>
         <button type="button" id="labSearchBtn" class="btn-primary" style="width:100%;">🔍 فحص حالة النتيجة</button>
         <div class="lab-result-box" id="labResultBox"></div>
       </div>

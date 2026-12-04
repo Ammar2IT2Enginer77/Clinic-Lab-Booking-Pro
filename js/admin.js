@@ -63,37 +63,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function handleLogin() {
     if (loginErrorMsg) loginErrorMsg.style.display = "none";
-    if (isCloud) {
-      const email = emailInput ? emailInput.value.trim() : "";
-      const password = passInput.value;
-      if (!email || !password) {
-        if (loginErrorMsg) {
-          loginErrorMsg.textContent = "أدخل البريد الإلكتروني وكلمة المرور.";
-          loginErrorMsg.style.display = "block";
-        }
-        return;
-      }
-      loginBtn.disabled = true;
-      loginBtn.textContent = "جاري التحقق...";
-      const res = await window.ClinicCloud.signIn(email, password);
-      loginBtn.disabled = false;
-      loginBtn.textContent = "دخول لوحة التحكم";
-
-      if (res.ok) openDashboard();
-      else if (loginErrorMsg) {
-        loginErrorMsg.textContent = "خطأ في الدخول: " + res.error;
-        loginErrorMsg.style.display = "block";
-      }
-    } else {
-      if (passInput.value === (CFG.adminPassword || CFG.localDemoPass || "1234")) {
-        openDashboard();
-      } else if (loginErrorMsg) {
-        loginErrorMsg.textContent = "رمز المرور غير صحيح!";
-        loginErrorMsg.style.display = "block";
-      } else {
-        alert("رمز المرور غير صحيح!");
-      }
+    if (!isCloud) {
+      if (loginErrorMsg) { loginErrorMsg.textContent = "لوحة الإدارة غير متاحة حتى يتم ضبط Supabase."; loginErrorMsg.style.display = "block"; }
+      return;
     }
+    const email = emailInput ? emailInput.value.trim() : "";
+    const password = passInput.value;
+    if (!email || !password) { if (loginErrorMsg) { loginErrorMsg.textContent = "أدخل البريد الإلكتروني وكلمة المرور."; loginErrorMsg.style.display = "block"; } return; }
+    loginBtn.disabled = true; loginBtn.textContent = "جاري التحقق...";
+    const res = await window.ClinicCloud.signIn(email,password);
+    loginBtn.disabled = false; loginBtn.textContent = "دخول لوحة التحكم";
+    if (res.ok) openDashboard();
+    else if (loginErrorMsg) { loginErrorMsg.textContent = "تعذر تسجيل الدخول أو الحساب غير مخوّل."; loginErrorMsg.style.display = "block"; }
   }
 
   if (isCloud) {
@@ -151,6 +132,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const ticketNum = `#WK-${Math.floor(100 + Math.random() * 900)}`;
       const appt = {
         id: Date.now(),
+        doctorId: doc.id,
         ticketNum,
         doctorName: doc.name,
         specialty: doc.specialty,
@@ -336,7 +318,8 @@ document.addEventListener("DOMContentLoaded", () => {
       patientInitials: document.getElementById("labInitialsNew").value.trim(),
       testType: document.getElementById("labTypeNew").value.trim(),
       status: document.getElementById("labStatusNew").value,
-      note: document.getElementById("labNoteNew").value.trim()
+      note: document.getElementById("labNoteNew").value.trim(),
+      pin: document.getElementById("labPinNew").value.trim()
     };
     const idx = labs.findIndex(x => x.code.toUpperCase() === code);
     if (idx !== -1) labs[idx] = lab;
@@ -344,8 +327,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     e.target.reset();
     renderLabs();
-    if (window.ClinicCloud) await window.ClinicCloud.upsertLabResult(lab, labs);
-    alert(`✓ تم حفظ حالة التحليل ${code}`);
+    try { if (window.ClinicCloud) await window.ClinicCloud.upsertLabResult(lab); alert(`✓ تم حفظ حالة التحليل ${code}`); } catch (err) { alert("تعذر حفظ التحليل: " + err.message); }
   });
 
   // 3. الأطباء، الفترات، والإجازات

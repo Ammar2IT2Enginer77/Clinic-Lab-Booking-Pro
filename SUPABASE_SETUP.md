@@ -1,72 +1,42 @@
-# دليل ربط قاعدة البيانات السحابية (Supabase) — الإصدار الرابع
+# إعداد Supabase بأمان — النسخة 6
 
-## 1. أوامر الجداول في SQL Editor
+> هذه الحزمة أساس أمني يحتاج إعدادًا واختبارًا في مشروع Supabase الخاص بك قبل إدخال بيانات حقيقية. لا تشغّل migration على قاعدة إنتاجية دون نسخة احتياطية.
+
+## أ) تجهيز قاعدة البيانات
+1. أنشئ نسخة احتياطية من قاعدة البيانات وراجع السياسات الحالية.
+2. افتح SQL Editor وشغّل `supabase/migrations/202612030001_secure_clinic.sql` بعد التأكد من أسماء الجداول ومخططها.
+3. سيحذف هذا الترحيل سياسات RLS الحالية على الجداول الأربعة فقط، ويعيد تكوينها. لا يحذف بيانات الصفوف.
+4. عيّن `app_metadata.role = clinic_admin` لحساب الموظف المخوّل من لوحة تحكم موثوقة أو عبر SQL Editor، ولا تستخدم `user_metadata` لهذا الغرض:
+
 ```sql
-create table if not exists clinic_settings (
-  id integer primary key,
-  enforce_hours boolean default false,
-  open_time text default '08:00',
-  close_time text default '21:00'
-);
-
-create table if not exists doctors (
-  id bigint primary key,
-  name text not null,
-  specialty text not null,
-  work_days text default 'السبت – الخميس',
-  shift_1 text default '',
-  shift_2 text default '',
-  slot_minutes integer default 0,
-  fee numeric default 0,
-  daily_limit integer default 15,
-  available_today boolean default true,
-  leave_start text default '',
-  leave_end text default ''
-);
-
-create table if not exists appointments (
-  id bigint primary key,
-  ticket_num text not null,
-  doctor_name text not null,
-  specialty text default '',
-  patient_name text not null,
-  patient_phone text default '',
-  visit_date text not null,
-  period text default '',
-  fee numeric default 0,
-  notes text default '',
-  status text default 'بانتظار الدخول',
-  created_at timestamptz default now()
-);
-
-create table if not exists lab_results (
-  code text primary key,
-  patient_initials text default '',
-  test_type text default '',
-  status text default 'قيد التحليل',
-  note text default '',
-  updated_at timestamptz default now()
-);
-
-alter table clinic_settings enable row level security;
-alter table doctors enable row level security;
-alter table appointments enable row level security;
-alter table lab_results enable row level security;
-
-create policy "Public access clinic_settings" on clinic_settings for all using (true) with check (true);
-create policy "Public access doctors" on doctors for all using (true) with check (true);
-create policy "Public access appointments" on appointments for all using (true) with check (true);
-create policy "Public access lab_results" on lab_results for all using (true) with check (true);
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"clinic_admin"}'::jsonb
+where email = 'REPLACE_WITH_ADMIN_EMAIL';
 ```
 
-## 2. تحديث الجداول إذا كنت قد أنشأتها في إصدار سابق
-```sql
-alter table doctors add column if not exists work_days text default 'السبت – الخميس';
-alter table doctors add column if not exists shift_1 text default '';
-alter table doctors add column if not exists shift_2 text default '';
-alter table doctors add column if not exists leave_start text default '';
-alter table doctors add column if not exists leave_end text default '';
-alter table doctors add column if not exists daily_limit integer default 15;
-alter table doctors add column if not exists slot_minutes integer default 0;
-alter table appointments add column if not exists fee numeric default 0;
-```
+سجّل الخروج ثم الدخول مجددًا لتحديث JWT. أنشئ حسابات الموظفين بنفسك؛ لا تفتح التسجيل العام لحسابات الإدارة.
+
+## ب) ضبط الواجهة
+في `js/config.js` عيّن `supabaseUrl` و`supabaseAnonKey` إلى Project URL والمفتاح العام (publishable/anon) فقط. هذا المفتاح سيظهر للزائر بطبيعته؛ RLS هو الحماية. لا تضع `service_role` أو كلمة مرور موظف في ملفات الواجهة أو GitHub.
+
+## ج) إعداد Edge Functions
+اضبط الأسرار من Supabase CLI أو إعدادات Edge Function، دون كتابتها في ملفات المصدر:
+
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY` (سر خادمي فقط، لا يرسل للمتصفح)
+
+انشر الدالتين `create-booking` و`lab-lookup` من مجلد `supabase/functions`. احتفظ بإعداد `verify_jwt = false` لهما لأنهما نقطتا استخدام عام؛ لكن الدالتين تتحققان من المدخلات وتُرجعان أقل قدر من المعلومات. فعّل حماية إساءة الاستخدام/rate limiting عبر بوابة أو خدمة مناسبة قبل التشغيل العام.
+
+## د) سياسة نتائج المختبر
+جدول النتائج لا يسمح بأي وصول مباشر من anon. عند إضافة/تحديث نتيجة من لوحة الإدارة، أدخل رمز تحقق عشوائيًا بطول 8 أحرف/أرقام على الأقل وأرسله للمراجع بقناة منفصلة عن رقم الوصل. يخزن المتصفح hash SHA-256 للرمز فقط. الاستعلام العام يمر عبر `lab-lookup` ويعيد الحالة فقط، لا الاسم أو نوع الفحص أو الملاحظات.
+
+## هـ) اختبار قبل الإطلاق
+- من جلسة مجهولة: قراءة الأطباء والإعدادات العامة مسموحة؛ قراءة أو تعديل `appointments` و`lab_results` يجب أن تفشل.
+- من حساب دون `app_metadata.role=clinic_admin`: لوحة الإدارة وقراءة البيانات الداخلية يجب أن ترفضا.
+- من حساب الموظف المخوّل: CRUD يعمل في الجداول الأربعة.
+- حجز موعد من الموقع يمر عبر `create-booking`; اختبر حجزين متزامنين للموعد نفسه وحدود السعة اليومية.
+- نتيجة مختبر: رمز وصل صحيح مع رمز تحقق خاطئ لا يعيد النتيجة، والصحيح يعيد الحالة فقط.
+- لا تدخل بيانات مرضى حقيقية قبل اختبار السياسات والدوال والنسخ الاحتياطي وسجلّات الأخطاء.
+
+## حدود النسخة
+هذا تعديل للكود والسياسات، وليس شهادة أمنية أو تحققًا من إعداد مشروعك الفعلي. يوصى بمراجعة مستقلة، وسياسة احتفاظ/حذف للبيانات، rate limiting، حماية CAPTCHA أو بديل ملائم، وسجل تدقيق للمستخدمين.

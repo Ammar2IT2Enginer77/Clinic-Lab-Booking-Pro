@@ -302,28 +302,22 @@ document.addEventListener("DOMContentLoaded", async () => {
   // استعلام نتيجة المختبر
   const labSearchBtn = document.getElementById("labSearchBtn");
   const labCodeInput = document.getElementById("labCodeInput");
+  const labPinInput = document.getElementById("labPinInput");
   const labResultBox = document.getElementById("labResultBox");
 
   async function handleLabLookup() {
     const code = labCodeInput.value.trim();
-    if (!code) { alert("أدخل رقم وصل التحليل أولاً (مثال: LAB-101)"); return; }
+    const pin = labPinInput?.value.trim() || "";
+    if (!code || pin.length < 8) { alert("أدخل رقم الوصل ورمز التحقق المرسل إليك."); return; }
     labResultBox.style.display = "block";
-    labResultBox.innerHTML = "جاري البحث...";
-
-    const res = window.ClinicCloud ? await window.ClinicCloud.lookupLabResult(code) : null;
-    if (!res) {
-      labResultBox.innerHTML = `<strong style="color:var(--red);">لم يتم العثور على تحليل بهذا الرقم (${code}).</strong>`;
-      return;
-    }
-    const isReady = res.status.includes("جاهز");
-    labResultBox.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
-        <strong>رقم الوصل: ${res.code} (${res.patientInitials})</strong>
-        <span class="status-pill ${isReady ? "on" : "off"}" style="${!isReady ? "background:rgba(217,119,6,0.14); color:var(--amber);" : ""}">${res.status}</span>
-      </div>
-      <div style="color:var(--muted); font-size:13px;">نوع الفحص: ${res.testType}</div>
-      <div style="margin-top:4px; font-size:13px;">${res.note}</div>
-    `;
+    labResultBox.textContent = "جاري التحقق...";
+    try {
+      const res = await window.ClinicCloud.lookupLabResult(code, pin);
+      if (!res?.found) { labResultBox.textContent = "تعذّر التحقق من بيانات الوصل. راجع المختبر إذا احتجت المساعدة."; return; }
+      const isReady = String(res.status||"").includes("جاهز");
+      labResultBox.innerHTML = `<strong>حالة نتيجة التحليل</strong><span class="status-pill ${isReady ? "on" : "off"}">${isReady ? "جاهز للاستلام" : "قيد المتابعة"}</span>`;
+      labPinInput.value = "";
+    } catch (e) { labResultBox.textContent = "تعذّر الاتصال بخدمة النتائج. حاول لاحقًا أو تواصل مع المختبر."; }
   }
 
   if (labSearchBtn) labSearchBtn.addEventListener("click", handleLabLookup);
@@ -351,12 +345,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (!patientName || !patientPhone) { alert("يرجى تعبئة الاسم ورقم الجوال."); return; }
 
-    const ticketNum = `#CL-${Math.floor(100 + Math.random() * 900)}`;
-
-    if (window.ClinicCloud) {
-      await window.ClinicCloud.saveAppointment({
-        id: Date.now(),
-        ticketNum,
+    let ticketNum = "";
+    try {
+      const saved = await window.ClinicCloud.saveAppointment({
+        doctorId: doc.id,
         doctorName: doc.name,
         specialty: doc.specialty,
         patientName,
@@ -367,12 +359,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         notes,
         status: "بانتظار الدخول"
       });
-    }
+      ticketNum = saved.ticketNum || "تم التسجيل";
+    } catch (e) { alert("لم يتم تأكيد الحجز: " + (e.message || "تعذر الاتصال")); return; }
 
     await refreshBookingAvailability();
     const ticketBox = document.getElementById("ticketPreviewBox");
     ticketBox.style.display = "block";
-    ticketBox.innerHTML = `✓ تم تسجيل موعدك برقم تذكرة: <strong>${ticketNum}</strong> عند <strong>${doc.name}</strong> بتاريخ ${visitDate} (${period})`;
+    ticketBox.textContent = `✓ تم تسجيل موعدك برقم تذكرة: ${ticketNum} عند ${doc.name} بتاريخ ${visitDate} (${period}). سيُفتح واتساب لإرسال التفاصيل.`;
 
     let msg = `*طلب حجز موعد (${ticketNum}) — ${CFG.clinicName}*
 `;
