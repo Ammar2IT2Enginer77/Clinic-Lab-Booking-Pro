@@ -53,13 +53,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // فحص أيام عمل الطبيب تلقائياً (لمنع الحجز وإظهار الإجازة الأسبوعية)
   const AR_DAY_NAMES = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
   const AR_DAY_MAP = {
-    "احد": 0, "الأحد": 0, "الاحد": 0,
-    "اثنين": 1, "الإثنين": 1, "الاثنين": 1,
-    "ثلاثاء": 2, "الثلاثاء": 2,
-    "اربعاء": 3, "الأربعاء": 3, "الاربعاء": 3,
-    "خميس": 4, "الخميس": 4,
-    "جمعة": 5, "الجمعة": 5, "جمعه": 5, "الجمعه": 5,
-    "سبت": 6, "السبت": 6
+    "احد": 0, "اثنين": 1, "ثلاثاء": 2, "اربعاء": 3, "خميس": 4, "جمعه": 5, "سبت": 6
   };
 
   function normalizeAr(str) {
@@ -71,11 +65,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function parseArabicDay(token) {
     const clean = normalizeAr(token).replace(/^ال/, "");
-    const keys = Object.keys(AR_DAY_MAP);
-    for (const k of keys) {
-      if (normalizeAr(k).replace(/^ال/, "") === clean) return AR_DAY_MAP[k];
-    }
-    return -1;
+    return Object.prototype.hasOwnProperty.call(AR_DAY_MAP, clean) ? AR_DAY_MAP[clean] : -1;
   }
 
   function getDayIndexFromDateStr(dateStr) {
@@ -90,8 +80,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     const text = normalizeAr(workDaysText || "السبت - الخميس");
     if (!text || text.includes("يومي") || text.includes("كل الايام")) return true;
 
-    // إذا كان النص على شكل نطاق مثل: السبت – الخميس أو السبت إلى الأربعاء
-    const rangeMatch = text.match(/([^\s،,-–—]+)\s*(?:[-–—]|الي|الى)\s*([^\s،,-–—]+)/);
+    // ملاحظة: الشرطة العادية (-) في آخر الأقواس حتى لا تتحول إلى نطاق حرفي يبتلع الحروف العربية
+    const rangeMatch = text.match(/([^\s،,–—-]+)\s*(?:[–—-]|الي|الى)\s*([^\s،,–—-]+)/);
     if (rangeMatch) {
       const startDay = parseArabicDay(rangeMatch[1]);
       const endDay = parseArabicDay(rangeMatch[2]);
@@ -474,3 +464,4 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (dateInp) dateInp.addEventListener("change", refreshBookingAvailability);
   await refreshBookingAvailability();
 });
+
