@@ -50,6 +50,64 @@ document.addEventListener("DOMContentLoaded", async () => {
     return `${h}:${m}`;
   }
 
+  // فحص أيام عمل الطبيب تلقائياً (لمنع الحجز وإظهار الإجازة الأسبوعية)
+  const AR_DAY_NAMES = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+  const AR_DAY_MAP = {
+    "احد": 0, "الأحد": 0, "الاحد": 0,
+    "اثنين": 1, "الإثنين": 1, "الاثنين": 1,
+    "ثلاثاء": 2, "الثلاثاء": 2,
+    "اربعاء": 3, "الأربعاء": 3, "الاربعاء": 3,
+    "خميس": 4, "الخميس": 4,
+    "جمعة": 5, "الجمعة": 5, "جمعه": 5, "الجمعه": 5,
+    "سبت": 6, "السبت": 6
+  };
+
+  function normalizeAr(str) {
+    return String(str || "")
+      .trim()
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ة/g, "ه");
+  }
+
+  function parseArabicDay(token) {
+    const clean = normalizeAr(token).replace(/^ال/, "");
+    const keys = Object.keys(AR_DAY_MAP);
+    for (const k of keys) {
+      if (normalizeAr(k).replace(/^ال/, "") === clean) return AR_DAY_MAP[k];
+    }
+    return -1;
+  }
+
+  function getDayIndexFromDateStr(dateStr) {
+    if (!dateStr || !dateStr.includes("-")) return -1;
+    const [y, m, d] = dateStr.split("-").map(Number);
+    return new Date(y, m - 1, d).getDay();
+  }
+
+  function isDoctorWorkingDay(workDaysText, dateStr) {
+    const dayIdx = getDayIndexFromDateStr(dateStr);
+    if (dayIdx === -1) return true;
+    const text = normalizeAr(workDaysText || "السبت - الخميس");
+    if (!text || text.includes("يومي") || text.includes("كل الايام")) return true;
+
+    // إذا كان النص على شكل نطاق مثل: السبت – الخميس أو السبت إلى الأربعاء
+    const rangeMatch = text.match(/([^\s،,-–—]+)\s*(?:[-–—]|الي|الى)\s*([^\s،,-–—]+)/);
+    if (rangeMatch) {
+      const startDay = parseArabicDay(rangeMatch[1]);
+      const endDay = parseArabicDay(rangeMatch[2]);
+      if (startDay !== -1 && endDay !== -1) {
+        if (startDay <= endDay) return dayIdx >= startDay && dayIdx <= endDay;
+        return dayIdx >= startDay || dayIdx <= endDay; // التفاف مثل السبت (6) إلى الخميس (4)
+      }
+    }
+
+    // إذا كان النص أياماً متفرقة مثل: السبت، الإثنين، الأربعاء
+    const parts = text.split(/[،,\/]+/).map(p => parseArabicDay(p)).filter(i => i !== -1);
+    if (parts.length) return parts.includes(dayIdx);
+
+    return true;
+  }
+
   function buildTimeSlotsForRange(rangeStr, stepMins) {
     if (!rangeStr || !rangeStr.includes("-") || !stepMins || stepMins <= 0) return [];
     const [startStr, endStr] = rangeStr.split("-").map(s => s.trim());
@@ -164,7 +222,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     grid.innerHTML = doctors.map(doc => {
       const onLeaveToday = doc.leaveStart && doc.leaveEnd && todayStr >= doc.leaveStart && todayStr <= doc.leaveEnd;
-      const avail = doc.availableToday !== false && !onLeaveToday;
+      const isWorkingToday = isDoctorWorkingDay(doc.workDays, todayStr);
+      const avail = doc.availableToday !== false && !onLeaveToday && isWorkingToday;
 
       let shiftsHtml = `<div>أيام العمل: ${doc.workDays || "السبت – الخميس"}</div>`;
       if (doc.shift1) shiftsHtml += `<div>• الفترة الصباحية: ${formatShiftRangeAr(doc.shift1)}</div>`;
@@ -182,7 +241,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             <div class="doc-top">
               <div class="doc-avatar">👨‍⚕️</div>
               <span class="status-pill ${avail ? "on" : "off"}">
-                ${onLeaveToday ? "● في إجازة" : (avail ? "● متاح اليوم" : "● غير متواجد اليوم")}
+                ${onLeaveToday ? "● في إجازة" : (!isWorkingToday ? "● إجازة أسبوعية" : (avail ? "● متاح اليوم" : "● غير متواجد اليوم"))}
               </span>
             </div>
             <h4>${doc.name}</h4>
@@ -267,6 +326,16 @@ document.addEventListener("DOMContentLoaded", async () => {
         banner,
         bookBtn,
         `⛔ نعتذر، ${doc.name} في إجازة من ${doc.leaveStart} إلى ${doc.leaveEnd} — يرجى اختيار تاريخ بعد عودته.`
+      );
+      return;
+    }
+
+    if (!isDoctorWorkingDay(doc.workDays, visitDate)) {
+      const dayName = AR_DAY_NAMES[getDayIndexFromDateStr(visitDate)] || "";
+      showBlockedBanner(
+        banner,
+        bookBtn,
+        `⛔ نعتذر، يوم ${dayName} ليس ضمن أيام عمل ${doc.name} (${doc.workDays || "السبت – الخميس"}) — يرجى اختيار يوم آخر.`
       );
       return;
     }
